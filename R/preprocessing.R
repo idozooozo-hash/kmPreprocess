@@ -380,4 +380,4 @@ invisible(list(filtered = filtered, ai_ready = final, excluded = excluded_all))
 
 
 # Preferred function name; preprocessing remains available for compatibility.
-preprocess_admet = preprocessing
+process_admet = preprocessing
