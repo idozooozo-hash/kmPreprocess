@@ -1,7 +1,9 @@
 \name{preprocessing}
 \alias{preprocessing}
+\alias{preprocess_admet}
 \title{Preprocess formatted ADMET data}
-\usage{preprocessing(input_path, output_dir, python_path = NULL)}
+\usage{preprocess_admet(input_path, output_dir, python_path = NULL)
+preprocessing(input_path, output_dir, python_path = NULL)}
 \arguments{
 \item{input_path}{Path to an xlsx file, a folder of xlsx files, or an integrated Rdata file.}
 \item{output_dir}{Path to the output folder.}
