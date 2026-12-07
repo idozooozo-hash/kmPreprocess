@@ -18,7 +18,7 @@ remotes::install_github("idozooozo-hash/kmPreprocess")
 
 ```r
 library(kmPreprocess)
-preprocessing(
+preprocess_admet(
   input_path = "C:/data/endpoint",
   output_dir = "C:/data/preprocessed",
   python_path = "C:/path/to/python.exe"
