@@ -1,9 +1,9 @@
 Package: kmPreprocess
 Title: ADMET Data Preprocessing
-Version: 0.0.1
+Version: 0.0.2
 Authors@R: person("K-MELLODDY", "Team", email = "maintainer@example.org", role = c("aut", "cre"))
 Description: Prototype for preprocessing formatted ADMET endpoint datasets.
 License: file LICENSE
 Encoding: UTF-8
-Imports: openxlsx, dplyr, reticulate
+Imports: openxlsx, dplyr, reticulate (>= 1.41.0)
 SystemRequirements: Python with RDKit
