@@ -300,8 +300,8 @@ for (endpoint in names(processed)) {
     out[["Chemical Name"]] = unname(name_map[block$SMILES_Standardized[1]])
     if (!length(out[["Chemical Name"]]) || is.na(out[["Chemical Name"]])) out[["Chemical Name"]] = NA_character_
     if (endpoint == "PPB") {
-      out[[value_col]] = as.character(round(mean(as.numeric(block[[value_col]])), 2))
-      out[["Measurement_Unit"]] = "%"
+      out[[value_col]] = as.character(round(mean(as.numeric(block[[value_col]])) / 100, 4))
+      out[["Measurement_Unit"]] = "fraction"
     }
     as.data.frame(out, stringsAsFactors = FALSE, check.names = FALSE, optional = TRUE)
   })
