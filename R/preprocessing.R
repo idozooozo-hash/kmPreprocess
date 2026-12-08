@@ -280,8 +280,8 @@ for (endpoint in names(processed)) {
   keep = is.na(reason)
   df = df[keep, , drop = FALSE]
   if (!is.null(peff_unit_factor)) {
-    val = val * peff_unit_factor
-    df$Measurement_Unit = rep("10-6 cm/s", nrow(df))
+    val = val * peff_unit_factor / 100
+    df$Measurement_Unit = rep("10-4 cm/s", nrow(df))
   }
   df[[value_col]] = val[keep]
   filtered[[endpoint]] = df
@@ -295,7 +295,7 @@ for (endpoint in names(processed)) {
     for (nm in numeric_cols) {
       x = trimws(as.character(block[[nm]])); x = x[!is_missing(x)]
       nums = suppressWarnings(as.numeric(x))
-      if (length(x) && all(is.finite(nums))) out[[nm]] = as.character(round(mean(nums), 2))
+      if (length(x) && all(is.finite(nums))) out[[nm]] = as.character(round(mean(nums), if (endpoint %in% c("SPIP", "Intestinal Effective Permeability")) 4 else 2))
     }
     out[["Chemical Name"]] = unname(name_map[block$SMILES_Standardized[1]])
     if (!length(out[["Chemical Name"]]) || is.na(out[["Chemical Name"]])) out[["Chemical Name"]] = NA_character_
@@ -325,11 +325,11 @@ if ("Caco-2" %in% names(filtered)) {
   ok = is.finite(v) & v > 0 & unit_ok
   if (any(!ok)) warning(sum(!ok), " Caco-2 rows omitted from Peff estimation: non-positive value or unrecognized unit.", call. = FALSE)
   pe = pe[ok, , drop = FALSE]; v = v[ok]
-  pe$Measurement_Value_AtoB = 100 * 10^(0.4926 * log10(v) - 0.1454)
+  pe$Measurement_Value_AtoB = 10^(0.4926 * log10(v) - 0.1454)
   pe$Test_Type = "Intestinal Effective Permeability (estimated)"
   pe$Test_Subject = "Human"
   pe$Measurement_Type = "Peff"
-  pe$Measurement_Unit = "10-6 cm/s"
+  pe$Measurement_Unit = "10-4 cm/s"
   pe$Caco2_Source_Database = pe$`Source Database`
   pe$Caco2_Reference = pe$Reference
   pe$`Source Database` = "Calculated in-house"
@@ -341,7 +341,7 @@ if ("Caco-2" %in% names(filtered)) {
   pe_final = lapply(groups, function(i) {
     block = pe[i, , drop = FALSE]
     out = lapply(block, merge_values)
-    out$Measurement_Value_AtoB = round(mean(as.numeric(block$Measurement_Value_AtoB)), 2)
+    out$Measurement_Value_AtoB = round(mean(as.numeric(block$Measurement_Value_AtoB)), 4)
     as.data.frame(out, check.names = FALSE, stringsAsFactors = FALSE, optional = TRUE)
   })
   filtered[["Intestinal Effective Permeability - estimated"]] = pe
