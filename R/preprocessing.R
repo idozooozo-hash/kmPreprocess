@@ -376,13 +376,34 @@ write_table = function(df, path) {
     utils::write.csv(df, paste0(path, ".csv"), row.names = FALSE, na = "", fileEncoding = "UTF-8")
   } else openxlsx::write.xlsx(df, paste0(path, ".xlsx"), overwrite = TRUE, rowNames = FALSE, keepNA = FALSE)
 }
-names_safe = vapply(names(filtered), safe_file, character(1))
-if (anyDuplicated(tolower(names_safe))) stop("Output filenames collide.")
+# Split each endpoint by known species; unspecified subjects keep an unsuffixed name.
+split_by_species = function(df, endpoint) {
+  subject = trimws(as.character(df$Test_Subject))
+  subject[is.na(subject) | !(subject %in% c("Human", "Rat", "Mouse"))] = ""
+  groups = unique(subject)
+  result = list()
+  for (species in groups) {
+    suffix = if (nzchar(species)) paste0("(", species, ")") else ""
+    result[[paste0(endpoint, suffix)]] = df[subject == species, , drop = FALSE]
+  }
+  result
+}
+output_filtered = list(); output_final = list()
+for (endpoint in names(filtered)) {
+  parts_filtered = split_by_species(filtered[[endpoint]], endpoint)
+  parts_final = split_by_species(final[[endpoint]], endpoint)
+  for (nm in names(parts_filtered)) output_filtered[[nm]] = parts_filtered[[nm]]
+  for (nm in names(parts_final)) output_final[[nm]] = parts_final[[nm]]
+}
+output_names = union(names(output_filtered), names(output_final))
+output_safe = vapply(output_names, safe_file, character(1))
+if (anyDuplicated(tolower(output_safe))) stop("Output filenames collide.")
 message("[5/6] Saving output files...")
 for (folder in c("Filtered", "AI-ready")) dir.create(file.path(dir_output, folder), recursive = TRUE, showWarnings = FALSE)
-for (i in seq_along(filtered)) {
-  write_table(filtered[[i]], file.path(dir_output, "Filtered", names_safe[i]))
-  write_table(final[[i]], file.path(dir_output, "AI-ready", names_safe[i]))
+for (i in seq_along(output_names)) {
+  nm = output_names[i]
+  if (!is.null(output_filtered[[nm]])) write_table(output_filtered[[nm]], file.path(dir_output, "Filtered", output_safe[i]))
+  if (!is.null(output_final[[nm]])) write_table(output_final[[nm]], file.path(dir_output, "AI-ready", output_safe[i]))
 }
 write_table(excluded_all, file.path(dir_output, "Excluded_samples"))
 message("[6/6] Preprocessing complete: ", normalizePath(dir_output, winslash = "/", mustWork = FALSE))
