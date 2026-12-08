@@ -15,5 +15,11 @@ download.file(
   mode = "wb",
   quiet = FALSE
 )
-install.packages(archive, repos = NULL, type = "source")
-message("If installation completed successfully, restart R before loading kmPreprocess.")
+install_status = system2(
+  file.path(R.home("bin"), if (.Platform$OS.type == "windows") "R.exe" else "R"),
+  c("CMD", "INSTALL", paste0("--library=", shQuote(.libPaths()[1])), shQuote(archive))
+)
+if (install_status != 0L) {
+  stop("kmPreprocess installation failed. See the installation error above.", call. = FALSE)
+}
+message("kmPreprocess installation completed successfully. Restart R before loading kmPreprocess.")
