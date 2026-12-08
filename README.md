@@ -15,31 +15,6 @@ The repository is public. Install the development version without GitHub credent
 source("https://raw.githubusercontent.com/idozooozo-hash/kmPreprocess/main/install.R")
 ```
 
-Alternatively, download the public source archive and install it locally in R:
-
-```r
-install.packages(c("openxlsx", "dplyr", "reticulate"))
-
-archive = tempfile(fileext = ".tar.gz")
-download.file(
-  "https://github.com/idozooozo-hash/kmPreprocess/archive/refs/heads/main.tar.gz",
-  destfile = archive,
-  mode = "wb"
-)
-install.packages(archive, repos = NULL, type = "source")
-```
-
-Alternatively, if your GitHub credentials work:
-
-```r
-install.packages("remotes")
-remotes::install_github("idozooozo-hash/kmPreprocess", upgrade = "never")
-```
-
-### HTTP 401: Bad credentials
-
-An invalid or expired GitHub credential may cause `install_github()` to fail even for this public repository. Use the source archive installation above; it does not require deleting your stored credentials. Depending on the version of `remotes`, `auth_token = NULL` alone may still lead to credentials being looked up.
-
 ## Setup and usage
 
 Restart R before selecting a Python environment.
