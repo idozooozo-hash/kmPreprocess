@@ -273,7 +273,6 @@ for (endpoint in names(processed)) {
   reason = put(reason, !is.finite(val), "nonnumeric_or_nonfinite_value")
   if (!is.null(peff_unit_factor)) reason = put(reason, is.na(peff_unit_factor), "Peff_missing_or_unrecognized_unit")
   if (endpoint == "logP") reason = put(reason, is.finite(val) & val > 10, "logP_above_10")
-  if (endpoint == "Caco-2") reason = put(reason, is.finite(val) & val > 117, "Caco2_above_117")
   if (endpoint == "PPB") {reason = put(reason, is.finite(val) & val > 100, "PPB_above_100"); reason = put(reason, is.finite(val) & val < 0, "PPB_below_0")}
   if (endpoint %in% c("pKa", "logP")) reason = put(reason, !(trimws(as.character(df$Measurement_Class)) %in% c("실험데이터", "Experimental", "experimental")), paste0(endpoint, "_not_experimental"))
   if (any(!is.na(reason))) {rej = df[!is.na(reason), , drop = FALSE]; rej$Reason = reason[!is.na(reason)]; excluded[[paste0("preprocessing_", endpoint)]] = rej}
