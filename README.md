@@ -1,4 +1,4 @@
-# kmPreprocess (experimental)
+# kmPreprocess
 
 An experimental R package for preprocessing formatted ADMET data. Installation and results have not yet been independently validated. Verify results before research use.
 
