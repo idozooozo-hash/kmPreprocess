@@ -315,32 +315,62 @@ mw_values = as.numeric(unlist(py$calculate_mw(as.list(unique_smiles)), use.names
 if (length(mw_values) != length(unique_smiles) || any(!is.finite(mw_values))) stop("Molecular weight calculation failed.")
 mw = data.frame(`Chemical ID` = unname(id_map[unique_smiles]), `Chemical Name` = unname(name_map[unique_smiles]), SMILES_Standardized = unique_smiles, Test = "Physicochem", Test_Type = "MW", Test_Subject = "-", Measurement_Type = "MW", Measurement_Relation = "=", Measurement_Value = round(mw_values, 2), Measurement_Unit = "g/mol", `Source Database` = "Calculated in-house", Reference = "RDKit Descriptors.MolWt", check.names = FALSE, stringsAsFactors = FALSE)
 filtered[["MW"]] = mw; final[["MW"]] = mw
+# Human Peff from Caco-2 supplements compounds without a measured SPIP value.
+peff_endpoint = "Intestinal Effective Permeability"
+peff_existing = filtered[[peff_endpoint]]
+spip_smiles = character()
+for (nm in intersect(c(peff_endpoint, "SPIP"), names(filtered))) {
+  candidate = filtered[[nm]]
+  assay = if ("Assay" %in% names(candidate)) trimws(as.character(candidate$Assay)) else rep("", nrow(candidate))
+  actual = candidate$Test_Subject %in% "Human" & !is.na(assay) & grepl("SPIP|single.pass", assay, ignore.case = TRUE)
+  spip_smiles = union(spip_smiles, as.character(candidate$SMILES_Standardized[actual]))
+}
 if ("Caco-2" %in% names(filtered)) {
   pe = filtered[["Caco-2"]]
   v = suppressWarnings(as.numeric(pe$Measurement_Value_AtoB))
   unit = gsub("[[:space:]−–]", "", tolower(as.character(pe$Measurement_Unit)))
   unit_ok = unit %in% c("10-6cm/s", "10^-6cm/s", "10⁻⁶cm/s", "1e-6cm/s", "10(-6)cm/s")
-  ok = is.finite(v) & v > 0 & unit_ok
-  if (any(!ok)) warning(sum(!ok), " Caco-2 rows omitted from Peff estimation: non-positive value or unrecognized unit.", call. = FALSE)
-  pe = pe[ok, , drop = FALSE]; v = v[ok]
+  eligible = is.finite(v) & v > 0 & unit_ok
+  if (any(!eligible)) warning(sum(!eligible), " Caco-2 rows omitted from Peff estimation: non-positive value or unrecognized unit.", call. = FALSE)
+  # Never predict an alternative Peff where an eligible human SPIP measurement exists.
+  eligible = eligible & !(pe$SMILES_Standardized %in% spip_smiles)
+  pe = pe[eligible, , drop = FALSE]; v = v[eligible]
   pe$Measurement_Value_AtoB = 10^(0.4926 * log10(v) - 0.1454)
-  pe$Test_Type = "Intestinal Effective Permeability (estimated)"
-  pe$Test_Subject = "Human"
-  pe$Measurement_Type = "Peff"
-  pe$Measurement_Unit = "10-4 cm/s"
-  pe$`Source Database` = "Calculated in-house"
-  pe$Reference = "Sun et al. (2002); Caco-2 Papp to human Peff correlation"
+  pe$Test_Type = rep(peff_endpoint, nrow(pe))
+  pe$Test_Subject = rep("Human", nrow(pe))
+  pe$Measurement_Type = rep("Peff", nrow(pe))
+  pe$Measurement_Unit = rep("10-4 cm/s", nrow(pe))
+  pe$`Source Database` = rep("Calculated in-house", nrow(pe))
+  pe$Reference = rep("Sun et al. (2002); Caco-2 Papp to human Peff correlation", nrow(pe))
+  pe$Assay = rep("Caco-2-based estimation", nrow(pe))
+  pe$Membrane = rep("Caco-2", nrow(pe))
   pe$Comment = rep(NA_character_, nrow(pe))
-  # Mean calculated separately from measured data, retaining the source row details.
-  groups = split(seq_len(nrow(pe)), pe$SMILES_Standardized, drop = TRUE)
-  pe_final = lapply(groups, function(i) {
-    block = pe[i, , drop = FALSE]
+  if (nrow(pe)) {
+    combined = if (is.null(peff_existing)) pe else dplyr::bind_rows(peff_existing, pe)
+    filtered[[peff_endpoint]] = combined
+    message("  Additional Caco-2-based Peff rows: ", nrow(pe))
+  }
+}
+# Rebuild one Peff representative per species and standardized structure.
+# If an SPIP measurement exists, use SPIP values only; estimates remain in Filtered.
+if (peff_endpoint %in% names(filtered)) {
+  df = filtered[[peff_endpoint]]
+  group = interaction(df$Test_Subject, df$SMILES_Standardized, drop = TRUE, lex.order = TRUE)
+  parts = split(seq_len(nrow(df)), group, drop = TRUE)
+  rows = lapply(parts, function(idx) {
+    block = df[idx, , drop = FALSE]
+    assay = if ("Assay" %in% names(block)) as.character(block$Assay) else rep("", nrow(block))
+    measured = !is.na(assay) & grepl("SPIP|single.pass", assay, ignore.case = TRUE)
+    if (any(measured)) block = block[measured, , drop = FALSE]
     out = lapply(block, merge_values)
-    out$Measurement_Value_AtoB = round(mean(as.numeric(block$Measurement_Value_AtoB)), 4)
-    as.data.frame(out, check.names = FALSE, stringsAsFactors = FALSE, optional = TRUE)
+    out[["Test_Subject"]] = as.character(block$Test_Subject[1])
+    nums = suppressWarnings(as.numeric(as.character(block$Measurement_Value_AtoB)))
+    out[["Measurement_Value_AtoB"]] = as.character(round(mean(nums), 4))
+    out[["Chemical Name"]] = unname(name_map[block$SMILES_Standardized[1]])
+    if (!length(out[["Chemical Name"]]) || is.na(out[["Chemical Name"]])) out[["Chemical Name"]] = NA_character_
+    as.data.frame(out, stringsAsFactors = FALSE, check.names = FALSE, optional = TRUE)
   })
-  filtered[["Intestinal Effective Permeability - estimated"]] = pe
-  final[["Intestinal Effective Permeability - estimated"]] = if (length(pe_final)) dplyr::bind_rows(pe_final) else pe
+  final[[peff_endpoint]] = if (length(rows)) dplyr::bind_rows(rows) else df[FALSE, , drop = FALSE]
 }
 clean_output = function(df, endpoint) {
   cols = c("Chemical ID", "Chemical Name", "SMILES_Standardized", "Test", "Test_Type",
