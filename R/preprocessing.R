@@ -118,6 +118,8 @@ def inspect_structure(value):
         if Chem.GetFormalCharge(model) != 0:
             model = uncharger.uncharge(model)
         Chem.SanitizeMol(model)
+        # Use a consistent stereo-free structure for grouping and model input.
+        Chem.RemoveStereochemistry(model)
         model_smiles = Chem.MolToSmiles(model, canonical=True, isomericSmiles=True)
         # Optional audit MUST NOT cause a valid model SMILES to be rejected.
         taut_smiles = ""
@@ -300,8 +302,8 @@ for (endpoint in names(processed)) {
     if (!length(out[["Chemical Name"]]) || is.na(out[["Chemical Name"]])) out[["Chemical Name"]] = NA_character_
     if (endpoint == "PPB") {
       out[["Measurement_Unit_Original"]] = merge_values(block$Measurement_Unit)
-      out[[value_col]] = as.character(round(mean(as.numeric(block[[value_col]])) / 100, 4))
-      out[["Measurement_Unit"]] = "fraction"
+      out[[value_col]] = as.character(round(mean(as.numeric(block[[value_col]])), 2))
+      out[["Measurement_Unit"]] = "%"
     }
     as.data.frame(out, stringsAsFactors = FALSE, check.names = FALSE, optional = TRUE)
   })
