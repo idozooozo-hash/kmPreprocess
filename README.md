@@ -9,7 +9,13 @@ An experimental R package for preprocessing formatted ADMET data. Installation a
 
 ## Installation
 
-The repository is public. To install without consulting GitHub credentials, download the public source archive and install it locally in R:
+The repository is public. Install the development version without GitHub credentials using the installer below. Review [install.R](install.R) before running it; it downloads R dependencies and the package source.
+
+```r
+source("https://raw.githubusercontent.com/idozooozo-hash/kmPreprocess/main/install.R")
+```
+
+Alternatively, download the public source archive and install it locally in R:
 
 ```r
 install.packages(c("openxlsx", "dplyr", "reticulate"))
