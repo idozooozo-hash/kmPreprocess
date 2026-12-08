@@ -208,7 +208,6 @@ processed = lapply(names(el), function(endpoint) {
   df$SMILES_Input_Raw = if (length(rawcol)) get_col(rawcol) else rep(NA_character_, nrow(df))
   df$SMILES_Input_Parent = get_col("SMILES_Structure_Parent")
   df$SMILES_Input_Salt = get_col("SMILES_Salt")
-  df$Chemical_ID_Source = get_col("Chemical ID")
   output_columns = c(SMILES_Original = "original", SMILES_Structure_Parent = "parent", SMILES_Salt = "salt", SMILES_Standardized = "model", SMILES_TautomerCanonical = "tautomer", SMILES_Input_Class = "kind", SMILES_Fragment_Removal = "fragment_removal", SMILES_Issue = "issue", SMILES_Status = "status")
   if (!nrow(df)) { for (nm in names(output_columns)) df[[nm]] = character(); return(df) }
   res = py$preprocess_structures(as.list(clean(df$SMILES_Input_Raw)), as.list(clean(df$SMILES_Input_Parent)), as.list(clean(df$SMILES_Input_Salt)))
@@ -301,7 +300,6 @@ for (endpoint in names(processed)) {
     out[["Chemical Name"]] = unname(name_map[block$SMILES_Standardized[1]])
     if (!length(out[["Chemical Name"]]) || is.na(out[["Chemical Name"]])) out[["Chemical Name"]] = NA_character_
     if (endpoint == "PPB") {
-      out[["Measurement_Unit_Original"]] = merge_values(block$Measurement_Unit)
       out[[value_col]] = as.character(round(mean(as.numeric(block[[value_col]])), 2))
       out[["Measurement_Unit"]] = "%"
     }
@@ -309,7 +307,6 @@ for (endpoint in names(processed)) {
   })
   if (length(rows)) final[[endpoint]] = dplyr::bind_rows(rows) else {
     final[[endpoint]] = df[FALSE, , drop = FALSE]
-    if (endpoint == "PPB") final[[endpoint]]$Measurement_Unit_Original = character()
   }
 }
 message("Calculating molecular weights...")
@@ -331,12 +328,9 @@ if ("Caco-2" %in% names(filtered)) {
   pe$Test_Subject = "Human"
   pe$Measurement_Type = "Peff"
   pe$Measurement_Unit = "10-4 cm/s"
-  pe$Caco2_Source_Database = pe$`Source Database`
-  pe$Caco2_Reference = pe$Reference
   pe$`Source Database` = "Calculated in-house"
   pe$Reference = "Sun et al. (2002); Caco-2 Papp to human Peff correlation"
-  pe$Comment = "Estimated from Caco-2 Papp; not a measured SPIP value; equation calibrated at pH 7.4"
-  write_pe = pe
+  pe$Comment = rep(NA_character_, nrow(pe))
   # Mean calculated separately from measured data, retaining the source row details.
   groups = split(seq_len(nrow(pe)), pe$SMILES_Standardized, drop = TRUE)
   pe_final = lapply(groups, function(i) {
@@ -349,18 +343,34 @@ if ("Caco-2" %in% names(filtered)) {
   final[["Intestinal Effective Permeability - estimated"]] = if (length(pe_final)) dplyr::bind_rows(pe_final) else pe
 }
 clean_output = function(df, endpoint) {
-  drop = setdiff(grep("^SMILES", names(df), ignore.case = TRUE, value = TRUE), "SMILES_Standardized")
-  if (endpoint != "pKa") drop = c(drop, "Measurement_Value_acidic", "Measurement_Value_basic")
-  if (endpoint %in% c("Caco-2", "SPIP", "Intestinal Effective Permeability", "Intestinal Effective Permeability - estimated")) drop = c(drop, "Measurement_Value_BtoA")
-  df[, setdiff(names(df), drop), drop = FALSE]
+  cols = c("Chemical ID", "Chemical Name", "SMILES_Standardized", "Test", "Test_Type",
+           "Test_Subject", "Measurement_Type", "Measurement_Relation", "Measurement_Value",
+           "Measurement_Unit", "Measurement_Conc", "Measurement_Temp", "Measurement_Condition",
+           "Measurement_Class", "Comment", "Source Database", "Reference")
+  if (endpoint == "pKa") {
+    cols = append(cols, c("Measurement_Value_acidic", "Measurement_Value_basic"),
+                  after = match("Measurement_Value", cols))
+  }
+  if (endpoint %in% c("Caco-2", "SPIP", "Intestinal Effective Permeability",
+                      "Intestinal Effective Permeability - estimated")) {
+    cols = sub("^Measurement_Value$", "Measurement_Value_AtoB", cols)
+    cols = c(cols, "Assay", "Membrane")
+  }
+  if (endpoint == "PPB") cols = c(cols, "Sample_Matrix")
+  for (nm in setdiff(cols, names(df))) df[[nm]] = rep(NA_character_, nrow(df))
+  df[, cols, drop = FALSE]
 }
 for (endpoint in names(filtered)) filtered[[endpoint]] = clean_output(filtered[[endpoint]], endpoint)
 for (endpoint in names(final)) final[[endpoint]] = clean_output(final[[endpoint]], endpoint)
 if (length(excluded)) excluded_all = dplyr::bind_rows(excluded) else excluded_all = data.frame(Reason = character())
 if (!"Reason" %in% names(excluded_all)) excluded_all$Reason = rep(NA_character_, nrow(excluded_all))
-excluded_all = excluded_all[, c(setdiff(names(excluded_all), "Reason"), "Reason"), drop = FALSE]
-smiles_extra = setdiff(grep("^SMILES", names(excluded_all), ignore.case = TRUE, value = TRUE), "SMILES_Standardized")
-excluded_all = excluded_all[, setdiff(names(excluded_all), smiles_extra), drop = FALSE]
+excluded_cols = c("Chemical ID", "Chemical Name", "SMILES_Standardized", "Test", "Test_Type",
+                  "Test_Subject", "Measurement_Type", "Measurement_Relation", "Measurement_Value",
+                  "Measurement_Value_acidic", "Measurement_Value_basic", "Measurement_Value_AtoB",
+                  "Measurement_Unit", "Measurement_Conc", "Measurement_Temp", "Measurement_Condition",
+                  "Measurement_Class", "Comment", "Source Database", "Reference",
+                  "Assay", "Membrane", "Sample_Matrix", "Reason")
+excluded_all = excluded_all[, intersect(excluded_cols, names(excluded_all)), drop = FALSE]
 write_table = function(df, path) {
   if (nrow(df) + 1L > 1048576L || ncol(df) > 16384L) {
     utils::write.csv(df, paste0(path, ".csv"), row.names = FALSE, na = "", fileEncoding = "UTF-8")
