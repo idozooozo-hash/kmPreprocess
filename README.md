@@ -33,7 +33,3 @@ process_admet(
 Alternatively, skip `setup_admet_environment()` and provide `python_path` to `process_admet()` for an existing Python environment with RDKit installed. The setup function prepares an isolated managed environment and may require internet access; it does not install Python dependencies during R package installation.
 
 Input may be an xlsx file, a folder of xlsx files, or compatible integrated Rdata. Excel files must already satisfy the project template and integration rules. SMILES information retained only in Rdata cannot be recovered from Excel files. The function creates Filtered and AI-ready folders and an excluded-records file.
-
-## Status and limitations
-
-Installation and outputs have not been independently validated. Confirm rules, units and outputs with representative data. Maintainer details and licensing terms remain to be confirmed. No experimental data are included.
