@@ -285,8 +285,10 @@ for (endpoint in names(processed)) {
   if (endpoint == "logP") reason = put(reason, is.finite(val) & val > 10, "logP_above_10")
   if (endpoint == "PPB") {
     matrix = if ("Sample_Matrix" %in% names(df)) as.character(df$Sample_Matrix) else rep(NA_character_, nrow(df))
-    # Keep the same plasma and missing-matrix rule previously used in integration.
-    fail_matrix = is_missing(matrix) | !grepl("Whole plasma|Plasma", matrix, ignore.case = TRUE)
+    # Require the whole word plasma; explicitly reject serum and missing values.
+    plasma_word = !is_missing(matrix) & grepl("\\bplasma\\b", matrix, ignore.case = TRUE, perl = TRUE)
+    serum_word = !is_missing(matrix) & grepl("\\bserum\\b", matrix, ignore.case = TRUE, perl = TRUE)
+    fail_matrix = !plasma_word | serum_word
     reason = put(reason, fail_matrix, "PPB_non_plasma_or_missing_matrix")
     reason = put(reason, is.finite(val) & val > 100, "PPB_above_100")
     reason = put(reason, is.finite(val) & val < 0, "PPB_below_0")
