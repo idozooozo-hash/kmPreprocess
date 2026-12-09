@@ -283,7 +283,14 @@ for (endpoint in names(processed)) {
   }
   if (!is.null(peff_unit_factor)) reason = put(reason, is.na(peff_unit_factor), "Peff_missing_or_unrecognized_unit")
   if (endpoint == "logP") reason = put(reason, is.finite(val) & val > 10, "logP_above_10")
-  if (endpoint == "PPB") {reason = put(reason, is.finite(val) & val > 100, "PPB_above_100"); reason = put(reason, is.finite(val) & val < 0, "PPB_below_0")}
+  if (endpoint == "PPB") {
+    matrix = if ("Sample_Matrix" %in% names(df)) as.character(df$Sample_Matrix) else rep(NA_character_, nrow(df))
+    # Keep the same plasma and missing-matrix rule previously used in integration.
+    fail_matrix = is_missing(matrix) | !grepl("Whole plasma|Plasma", matrix, ignore.case = TRUE)
+    reason = put(reason, fail_matrix, "PPB_non_plasma_or_missing_matrix")
+    reason = put(reason, is.finite(val) & val > 100, "PPB_above_100")
+    reason = put(reason, is.finite(val) & val < 0, "PPB_below_0")
+  }
   if (endpoint == "logP") reason = put(reason, !(trimws(as.character(df$Measurement_Class)) %in% c("실험데이터", "Experimental", "experimental")), "logP_not_experimental")
   if (any(!is.na(reason))) {rej = df[!is.na(reason), , drop = FALSE]; rej$Reason = reason[!is.na(reason)]; excluded[[paste0("preprocessing_", endpoint)]] = rej}
   keep = is.na(reason)
