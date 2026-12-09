@@ -246,6 +246,10 @@ for (endpoint in names(processed)) {
   message("  Processing: ", endpoint)
   df = processed[[endpoint]]
   value_col = if (endpoint %in% c("Caco-2", "SPIP", "Intestinal Effective Permeability")) "Measurement_Value_AtoB" else "Measurement_Value"
+  if (endpoint == "pKa") {
+    for (nm in c("Measurement_Value", "Measurement_Value_acidic", "Measurement_Value_basic"))
+      if (!nm %in% names(df)) df[[nm]] = rep(NA_character_, nrow(df))
+  }
   if (!value_col %in% names(df)) stop(endpoint, ": missing measurement value column: ", value_col)
   raw = as.character(df[[value_col]]); val = suppressWarnings(as.numeric(trimws(raw)))
   # Peff: convert the actual value before filtering and averaging.
@@ -269,13 +273,18 @@ for (endpoint in names(processed)) {
   fail_smiles = !(df$SMILES_Status %in% "accepted") | is_missing(df$SMILES_Standardized)
   reason[fail_smiles] = ifelse(is_missing(df$SMILES_Issue[fail_smiles]), "invalid_SMILES", paste0("SMILES: ", df$SMILES_Issue[fail_smiles]))
   put = function(reason, mask, label) {take = is.na(reason) & !is.na(mask) & mask; reason[take] = label; reason}
-  reason = put(reason, is_missing(raw), "missing_value")
-  reason = put(reason, !is.finite(val) & grepl("[", raw, fixed = TRUE), if (endpoint == "pKa") "pKa_multiple_value" else "multiple_value_not_used")
-  reason = put(reason, !is.finite(val), "nonnumeric_or_nonfinite_value")
+  if (endpoint == "pKa") {
+    pka_missing = is_missing(df$Measurement_Value) & is_missing(df$Measurement_Value_acidic) & is_missing(df$Measurement_Value_basic)
+    reason = put(reason, pka_missing, "missing_pKa_values")
+  } else {
+    reason = put(reason, is_missing(raw), "missing_value")
+    reason = put(reason, !is.finite(val) & grepl("[", raw, fixed = TRUE), "multiple_value_not_used")
+    reason = put(reason, !is.finite(val), "nonnumeric_or_nonfinite_value")
+  }
   if (!is.null(peff_unit_factor)) reason = put(reason, is.na(peff_unit_factor), "Peff_missing_or_unrecognized_unit")
   if (endpoint == "logP") reason = put(reason, is.finite(val) & val > 10, "logP_above_10")
   if (endpoint == "PPB") {reason = put(reason, is.finite(val) & val > 100, "PPB_above_100"); reason = put(reason, is.finite(val) & val < 0, "PPB_below_0")}
-  if (endpoint %in% c("pKa", "logP")) reason = put(reason, !(trimws(as.character(df$Measurement_Class)) %in% c("실험데이터", "Experimental", "experimental")), paste0(endpoint, "_not_experimental"))
+  if (endpoint == "logP") reason = put(reason, !(trimws(as.character(df$Measurement_Class)) %in% c("실험데이터", "Experimental", "experimental")), "logP_not_experimental")
   if (any(!is.na(reason))) {rej = df[!is.na(reason), , drop = FALSE]; rej$Reason = reason[!is.na(reason)]; excluded[[paste0("preprocessing_", endpoint)]] = rej}
   keep = is.na(reason)
   df = df[keep, , drop = FALSE]
@@ -283,11 +292,12 @@ for (endpoint in names(processed)) {
     val = val * peff_unit_factor / 100
     df$Measurement_Unit = rep("10-4 cm/s", nrow(df))
   }
-  df[[value_col]] = val[keep]
+  if (endpoint != "pKa") df[[value_col]] = val[keep]
   filtered[[endpoint]] = df
   group = interaction(df$Test_Subject, df$SMILES_Standardized, drop = TRUE, lex.order = TRUE)
   parts = split(seq_len(nrow(df)), group, drop = TRUE)
   numeric_cols = intersect(c("Measurement_Value", "Measurement_Value_AtoB", "Measurement_Value_BtoA", "Measurement_Value_acidic", "Measurement_Value_basic"), names(df))
+  if (endpoint == "pKa") numeric_cols = character()
   rows = lapply(parts, function(idx) {
     block = df[idx, , drop = FALSE]
     out = lapply(block, merge_values)
@@ -315,17 +325,24 @@ mw_values = as.numeric(unlist(py$calculate_mw(as.list(unique_smiles)), use.names
 if (length(mw_values) != length(unique_smiles) || any(!is.finite(mw_values))) stop("Molecular weight calculation failed.")
 mw = data.frame(`Chemical ID` = unname(id_map[unique_smiles]), `Chemical Name` = unname(name_map[unique_smiles]), SMILES_Standardized = unique_smiles, Test = "Physicochem", Test_Type = "MW", Test_Subject = "-", Measurement_Type = "MW", Measurement_Relation = "=", Measurement_Value = round(mw_values, 2), Measurement_Unit = "g/mol", `Source Database` = "Calculated in-house", Reference = "RDKit Descriptors.MolWt", check.names = FALSE, stringsAsFactors = FALSE)
 filtered[["MW"]] = mw; final[["MW"]] = mw
+is_estimated_row = function(df) {
+  col = function(nm) if (nm %in% names(df)) as.character(df[[nm]]) else rep("", nrow(df))
+  assay = col("Assay"); class = col("Measurement_Class")
+  source = col("Source Database"); ref = col("Reference"); comment = col("Comment")
+  has = function(x, pattern) !is.na(x) & grepl(pattern, x, ignore.case = TRUE, perl = TRUE)
+  has(assay, "caco[ -]?2|estimat|predict|calculat|simulat|추정|예측|계산") |
+    has(class, "estimat|predict|calculat|simulat|추정|예측|계산|시뮬레이션") |
+    has(source, "predict|estimat|simulat|calculated") |
+    has(ref, "Caco-2 Papp to human Peff|Yu and Amidon \\(1999\\)|Darwich et al\\. \\(2010\\)") |
+    has(comment, "estimat|predict|calculat|simulat|추정|예측|계산")
+}
 # Human Peff from Caco-2 supplements compounds without a measured SPIP value.
 peff_endpoint = "Intestinal Effective Permeability"
 peff_existing = filtered[[peff_endpoint]]
 spip_smiles = character()
 for (nm in intersect(c(peff_endpoint, "SPIP"), names(filtered))) {
   candidate = filtered[[nm]]
-  assay = if ("Assay" %in% names(candidate)) as.character(candidate$Assay) else rep("", nrow(candidate))
-  source = if ("Source Database" %in% names(candidate)) as.character(candidate[["Source Database"]]) else rep("", nrow(candidate))
-  ref = if ("Reference" %in% names(candidate)) as.character(candidate$Reference) else rep("", nrow(candidate))
-  estimated = (!is.na(assay) & grepl("estimat", assay, ignore.case = TRUE)) |
-              (!is.na(source) & source == "Calculated in-house" & !is.na(ref) & grepl("Caco-2 Papp to human Peff", ref, ignore.case = TRUE))
+  estimated = is_estimated_row(candidate)
   spip_smiles = union(spip_smiles, as.character(candidate$SMILES_Standardized[!estimated]))
 }
 if ("Caco-2" %in% names(filtered)) {
@@ -363,7 +380,7 @@ if (peff_endpoint %in% names(filtered)) {
   rows = lapply(parts, function(idx) {
     block = df[idx, , drop = FALSE]
     assay = if ("Assay" %in% names(block)) as.character(block$Assay) else rep("", nrow(block))
-    measured = !is.na(assay) & grepl("SPIP|single.pass", assay, ignore.case = TRUE)
+    measured = !is_estimated_row(block) & !is.na(assay) & grepl("SPIP|single.pass", assay, ignore.case = TRUE)
     if (any(measured)) block = block[measured, , drop = FALSE]
     out = lapply(block, merge_values)
     out[["Test_Subject"]] = as.character(block$Test_Subject[1])
@@ -374,6 +391,59 @@ if (peff_endpoint %in% names(filtered)) {
     as.data.frame(out, stringsAsFactors = FALSE, check.names = FALSE, optional = TRUE)
   })
   final[[peff_endpoint]] = if (length(rows)) dplyr::bind_rows(rows) else df[FALSE, , drop = FALSE]
+}
+# Human Fa estimate from Peff in 10^-4 cm/s; factor 0.36 converts to cm/h.
+fabs_endpoint = "Fraction_absorbed"
+existing_fabs = filtered[[fabs_endpoint]]
+human_fabs_smiles = character()
+if (!is.null(existing_fabs)) {
+  reported = existing_fabs$Test_Subject %in% "Human" & !is_estimated_row(existing_fabs)
+  human_fabs_smiles = unique(as.character(existing_fabs$SMILES_Standardized[reported]))
+}
+if (peff_endpoint %in% names(final)) {
+  pe = final[[peff_endpoint]]
+  val_pe = suppressWarnings(as.numeric(as.character(pe$Measurement_Value_AtoB)))
+  unit_pe = gsub("[[:space:]]", "", tolower(as.character(pe$Measurement_Unit)))
+  eligible = pe$Test_Subject %in% "Human" & is.finite(val_pe) & val_pe >= 0 &
+             !is.na(unit_pe) & unit_pe %in% c("10-4cm/s", "1e-4cm/s") &
+             !(pe$SMILES_Standardized %in% human_fabs_smiles)
+  pe = pe[eligible, , drop = FALSE]
+  val_pe = val_pe[eligible]
+  if (nrow(pe)) {
+    fa = data.frame(
+      `Chemical ID` = as.character(pe[["Chemical ID"]]),
+      `Chemical Name` = as.character(pe[["Chemical Name"]]),
+      SMILES_Standardized = as.character(pe$SMILES_Standardized),
+      Test = "Oral_absorption", Test_Type = fabs_endpoint, Test_Subject = "Human",
+      Measurement_Type = "Fabs", Measurement_Relation = "=",
+      Measurement_Value = 1 - (1 + 0.54 * (val_pe * 0.36))^(-7),
+      Measurement_Unit = "-", Measurement_Conc = NA_character_,
+      Measurement_Temp = NA_character_, Measurement_Condition = NA_character_,
+      Measurement_Class = NA_character_, Comment = NA_character_,
+      `Source Database` = "Calculated in-house",
+      Reference = "[DOI: 10.2174/138920010794328913][DOI: 10.1016/S0378-5173(99)00147-7]",
+      check.names = FALSE, stringsAsFactors = FALSE)
+    filtered[[fabs_endpoint]] = if (is.null(existing_fabs)) fa else dplyr::bind_rows(existing_fabs, fa)
+    message("  Additional Peff-based human Fabs rows: ", nrow(fa))
+  }
+}
+if (fabs_endpoint %in% names(filtered)) {
+  df = filtered[[fabs_endpoint]]
+  group = interaction(df$Test_Subject, df$SMILES_Standardized, drop = TRUE, lex.order = TRUE)
+  parts = split(seq_len(nrow(df)), group, drop = TRUE)
+  rows = lapply(parts, function(idx) {
+    block = df[idx, , drop = FALSE]
+    reported = !is_estimated_row(block)
+    if (any(reported)) block = block[reported, , drop = FALSE]
+    out = lapply(block, merge_values)
+    out[["Test_Subject"]] = as.character(block$Test_Subject[1])
+    nums = suppressWarnings(as.numeric(as.character(block$Measurement_Value)))
+    out[["Measurement_Value"]] = as.character(round(mean(nums), 2))
+    out[["Chemical Name"]] = unname(name_map[block$SMILES_Standardized[1]])
+    if (!length(out[["Chemical Name"]]) || is.na(out[["Chemical Name"]])) out[["Chemical Name"]] = NA_character_
+    as.data.frame(out, stringsAsFactors = FALSE, check.names = FALSE, optional = TRUE)
+  })
+  final[[fabs_endpoint]] = if (length(rows)) dplyr::bind_rows(rows) else df[FALSE, , drop = FALSE]
 }
 clean_output = function(df, endpoint) {
   cols = c("Chemical ID", "Chemical Name", "SMILES_Standardized", "Test", "Test_Type",
